@@ -141,11 +141,44 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download KernelSU-Next Manager APK
-        run: |
-          gh release download v3.4.0 --repo KernelSU-Next/KernelSU-Next --pattern "*.apk" --dir release_assets || \
-          gh release download --repo KernelSU-Next/KernelSU-Next --pattern "*.apk" --dir release_assets
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_GH_TOKEN: ${{ secrets.SOURCE_GH_TOKEN }}
+        run: |
+          set -e
+          SRC_OWNER="KernelSU-Next"
+          SRC_REPO="KernelSU-Next"
+          SRC_WORKFLOW="build-manager-ci.yml"
+
+          RUN_DATA=$(GH_TOKEN="$SOURCE_GH_TOKEN" gh api \
+            "repos/${SRC_OWNER}/${SRC_REPO}/actions/workflows/${SRC_WORKFLOW}/runs?status=success&branch=dev&per_page=1")
+
+          RUN_ID=$(echo "$RUN_DATA" | jq -r '.workflow_runs[0].id')
+
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" == "null" ]; then
+            echo "Ошибка: не найден успешный запуск CI в ${SRC_OWNER}/${SRC_REPO}"
+            exit 1
+          fi
+
+          ARTIFACTS=$(GH_TOKEN="$SOURCE_GH_TOKEN" gh api \
+            "repos/${SRC_OWNER}/${SRC_REPO}/actions/runs/${RUN_ID}/artifacts")
+
+          mkdir -p ksu_downloads ksu_extracted release_assets
+
+          for ART_NAME in "manager" "manager-spoofed"; do
+            ART_ID=$(echo "$ARTIFACTS" | jq -r --arg name "$ART_NAME" '.artifacts[] | select(.name == $name) | .id')
+
+            if [ -n "$ART_ID" ] && [ "$ART_ID" != "null" ]; then
+              GH_TOKEN="$SOURCE_GH_TOKEN" gh api \
+                "repos/${SRC_OWNER}/${SRC_REPO}/actions/artifacts/${ART_ID}/zip" > "ksu_downloads/${ART_NAME}.zip"
+              unzip -o "ksu_downloads/${ART_NAME}.zip" -d "ksu_extracted/${ART_NAME}"
+            else
+              echo "Ошибка: артефакт $ART_NAME не найден!"
+              exit 1
+            fi
+          done
+
+          find ksu_extracted -name "*.apk" -exec cp {} release_assets/ \;
+          rm -rf ksu_downloads ksu_extracted
 
       - name: Patch LineageOS boot.img with KernelSU-Next
         env:
