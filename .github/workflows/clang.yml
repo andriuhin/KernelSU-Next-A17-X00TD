@@ -1,0 +1,25 @@
+name: Backup AOSP Clang
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download clang-r536225
+        run: |
+          wget -q https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r536225.tar.gz -O clang-r536225.tar.gz
+          ls -lh clang-r536225.tar.gz
+
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create toolchain-clang clang-r536225.tar.gz \
+            --repo "${{ github.repository }}" \
+            --title "AOSP Clang r536225 Backup" \
+            --notes "Prebuilt AOSP Clang r536225 backup."
